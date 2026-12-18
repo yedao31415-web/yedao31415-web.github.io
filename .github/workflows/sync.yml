@@ -1,0 +1,47 @@
+name: Sync and deploy app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fetch and clean app HTML
+        run: |
+          curl -fsSL "https://4mjbh9q6593ve.doubao.link/app/app_17m5sh96uxz" -o /tmp/raw.html
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          dl = Path('/tmp/raw.html').read_text(encoding='utf-8')
+          m = re.search(r'<head[^>]*>', dl)
+          mc = dl.find('<meta charset="UTF-8"', m.end())
+          assert m and mc != -1, 'unexpected page structure'
+          clean = dl[:m.start()] + '<head>\n  ' + dl[mc:]
+          clean = re.sub(r' data-inspector-id="[^"]*"', '', clean)
+          clean = re.sub(r'<script[^>]*id="ccm-html-header-ssr-bootstrap"[^>]*>.*?</script>', '', clean, flags=re.S)
+          clean = re.sub(r'<script[^>]*id="__srcmap"[^>]*>.*?</script>', '', clean, flags=re.S)
+          assert '药理刷题' in clean and 'maker-tab' in clean and len(clean) > 1000000
+          Path('index.html').write_text(clean, encoding='utf-8')
+          Path('.nojekyll').write_text('', encoding='utf-8')
+          print('clean html bytes:', len(clean))
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html .nojekyll
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "Deploy latest pharmacology quiz app"
+            git push origin HEAD:main
+          fi
