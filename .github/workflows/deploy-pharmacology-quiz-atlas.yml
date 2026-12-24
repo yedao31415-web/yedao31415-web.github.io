@@ -1,4 +1,5 @@
 name: Deploy pharmacology quiz atlas
+# Deployed from yedao31415-web/pharmacology-quiz-atlas main (updated 2026-12-25)
 
 on:
   push:
@@ -31,6 +32,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pharmacology-quiz-atlas/index.html
           if ! git diff --cached --quiet; then
-            git commit -m "Deploy 药理刷题图谱 804 题"
+            git commit -m "Deploy 药理刷题图谱 804 题（含逐项辨析）"
             git push origin HEAD:main
           fi
