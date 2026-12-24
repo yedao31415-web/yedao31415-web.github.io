@@ -23,14 +23,15 @@ jobs:
           rm -rf /tmp/src
           unzip -q /tmp/src.zip -d /tmp/src
           SRC=$(find /tmp/src -maxdepth 1 -mindepth 1 -type d | head -1)
-          mkdir -p pharmacology-quiz-atlas
+          mkdir -p pharmacology-quiz-atlas pharmacology-quiz-atlas-v2
           cp "$SRC/index.html" pharmacology-quiz-atlas/index.html
-          ls -lh pharmacology-quiz-atlas/index.html
+          cp "$SRC/index.html" pharmacology-quiz-atlas-v2/index.html
+          ls -lh pharmacology-quiz-atlas/index.html pharmacology-quiz-atlas-v2/index.html
       - name: Commit site
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pharmacology-quiz-atlas/index.html
+          git add pharmacology-quiz-atlas/index.html pharmacology-quiz-atlas-v2/index.html
           if ! git diff --cached --quiet; then
             git commit -m "Deploy 药理刷题图谱 804 题（含逐项辨析）"
             git push origin HEAD:main
