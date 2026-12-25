@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0a051d">
 <title>圣诞快乐 · Merry Christmas</title>
+<meta name="description" content="送你一棵会旋转的发光圣诞树：轻触屏幕放一朵烟花，还有飘雪、流星与 Jingle Bells。圣诞快乐！">
+<meta property="og:type" content="website">
+<meta property="og:title" content="圣诞快乐 · 送你一棵会旋转的发光圣诞树">
+<meta property="og:description" content="点开这棵旋转的星星圣诞树，轻触屏幕放一朵烟花，听听 Jingle Bells。Merry Christmas！">
+<meta property="og:url" content="https://yedao31415-web.github.io/christmas/">
+<meta property="og:image" content="https://yedao31415-web.github.io/christmas/og.svg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="圣诞快乐 · 送你一棵会旋转的发光圣诞树">
+<meta name="twitter:description" content="点开这棵旋转的星星圣诞树，轻触屏幕放一朵烟花，听听 Jingle Bells。Merry Christmas！">
+<meta name="twitter:image" content="https://yedao31415-web.github.io/christmas/og.svg">
 <link rel="preconnect" href="https://miaoda.feishu.cn" crossorigin>
 <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Ma+Shan+Zheng&family=Great+Vibes&family=Noto+Serif+SC:wght@500;700&display=swap">
 <style>
@@ -54,7 +66,12 @@
     color: #fff6e0;
   }
   #musicBtn.on .ico { animation: spin 2.6s linear infinite; }
+  #musicBtn.attn { animation: attnPulse .9s ease-out 5; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes attnPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(255, 208, 130, .78); border-color: rgba(255, 224, 160, .95); }
+    100% { box-shadow: 0 0 0 16px rgba(255, 208, 130, 0); border-color: rgba(255, 214, 150, .38); }
+  }
   #hint {
     position: fixed;
     left: 0; right: 0;
@@ -139,6 +156,9 @@
   var rings = [];        // 烟花冲击环
   var autoTimer = 1.6;
   var meteors = [], meteorTimer = 3.0;
+  var dust = [], dustTimer = 0.2;   // 树顶洒落星屑
+  var trail = [];                   // 桌面端鼠标星尘拖尾
+  var nebCanvas = null;             // 会漂移呼吸的星云薄层
   var titleBlocks = [];  // 预渲染文字
 
   /* ---------- 构建圣诞树粒子（世界坐标，随旋转投影） ---------- */
@@ -382,6 +402,43 @@
     bgCanvas = c;
   }
 
+  /* ---------- 低分辨率星云薄层（每帧轻微漂移 + 呼吸，让背景“活”起来） ---------- */
+  function bakeNebulaLayer() {
+    var sc = 0.25;
+    var c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(W * sc));
+    c.height = Math.max(2, Math.round(H * sc));
+    var g = c.getContext('2d');
+    var base = Math.max(c.width, c.height);
+    var gauss = function () { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 2; };
+    g.globalCompositeOperation = 'lighter';
+    function puff(x, y, r, rgb, a) {
+      var gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
+      gr.addColorStop(0.5, 'rgba(' + rgb + ',' + (a * 0.45) + ')');
+      gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = gr;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    var cols = ['168,86,250', '206,92,250', '124,72,236', '236,120,255', '150,110,255'];
+    // 主云带
+    for (var i = 0; i < 44; i++) {
+      var u = Math.random();
+      var px = (-0.04 + u * 1.08) * c.width + gauss() * c.width * 0.05;
+      var py = (0.62 - u * 0.42 + 0.06 * Math.sin(u * 3.3) + gauss() * 0.09) * c.height;
+      var pr = (0.05 + Math.random() * 0.11) * base;
+      puff(px, py, pr, cols[(Math.random() * cols.length) | 0], 0.055 + Math.random() * 0.06);
+    }
+    // 右上洋红云 + 左下蓝紫云
+    for (var j = 0; j < 14; j++) {
+      puff((0.78 + gauss() * 0.11) * c.width, (0.26 + gauss() * 0.10) * c.height, (0.04 + Math.random() * 0.08) * base, j % 2 ? '244,132,255' : '206,86,248', 0.06 + Math.random() * 0.06);
+    }
+    for (var k = 0; k < 12; k++) {
+      puff((0.15 + gauss() * 0.13) * c.width, (0.77 + gauss() * 0.08) * c.height, (0.04 + Math.random() * 0.08) * base, '98,76,228', 0.06 + Math.random() * 0.05);
+    }
+    nebCanvas = c;
+  }
+
   /* ---------- 预渲染文字（避免每帧 shadowBlur，更清晰也更省性能） ---------- */
   var CN_FONT = '"Ma Shan Zheng","STKaiti","KaiTi","Kaiti SC","Noto Serif SC","Songti SC",serif';
   var EN_FONT = '"Great Vibes","Snell Roundhand","Apple Chancery","Brush Script MT",cursive';
@@ -447,6 +504,7 @@
   function bakeSub(text, centerX, centerY, size) {
     var mc0 = makeCanvas(10, 10);
     mc0.g.font = size + 'px ' + SUB_FONT;
+    mc0.g.charSpacing = 1;
     var tw = mc0.g.measureText(text).width;
     var w = Math.max(tw + 24, 20), h = size * 2.2;
     var mc = makeCanvas(w, h);
@@ -495,30 +553,93 @@
     cy = narrow ? H * 0.49 : H * 0.455;
     buildBackground();
     bakeStaticBg();
+    bakeNebulaLayer();
     buildTitleCache();
   }
 
-  /* ---------- 烟花 ---------- */
+  /* ---------- 烟花（球形 / 爱心 / 五角星 / 光环 / 金色垂柳） ---------- */
+  var FW_SHAPES = ['sphere', 'heart', 'star', 'ring', 'willow'];
+  function pickShape() { return FW_SHAPES[(Math.random() * FW_SHAPES.length) | 0]; }
+
+  function addFwParticle(x, y, vx, vy, opt) {
+    opt = opt || {};
+    fw.push({
+      x: x, y: y, vx: vx, vy: vy,
+      age: 0,
+      life: rnd(opt.lifeMin || 0.9, opt.lifeMax || 1.75),
+      size: rnd(opt.sizeMin || 5, opt.sizeMax || 11),
+      c: opt.pal[(Math.random() * opt.pal.length) | 0],
+      grav: opt.grav || 52,
+      drag: opt.drag || 1.55,
+      tw: rnd(8, 20), ph: rnd(TAU)
+    });
+  }
+
   function spawnFirework(x, y, opt) {
     opt = opt || {};
+    var shape = opt.shape || 'sphere';
     var n = opt.n || 64;
-    var pal = opt.pal || ['gold', 'warm', 'pink', 'violet', 'lav', 'ice'];
     var power = (opt.power || 1) * Math.min(W, H) * 0.26;
-    for (var i = 0; i < n; i++) {
-      var ang = rnd(TAU);
-      var sp = power * Math.pow(Math.random(), 0.55);
-      fw.push({
-        x: x, y: y,
-        vx: Math.cos(ang) * sp,
-        vy: Math.sin(ang) * sp - rnd(0, power * 0.14),
-        age: 0, life: rnd(0.9, 1.75),
-        size: rnd(5, 11),
-        c: pal[(Math.random() * pal.length) | 0],
-        grav: 52, drag: 1.55,
-        tw: rnd(8, 20), ph: rnd(TAU)
-      });
+    var i, ang, sp;
+
+    if (shape === 'heart') {
+      var hp = opt.pal || ['pink', 'pink', 'gold', 'warm', 'lav'];
+      var hk = power * 0.94 / 16;
+      for (i = 0; i < n; i++) {
+        var th = (i / n) * TAU + rnd(-0.025, 0.025);
+        var hx = 16 * Math.pow(Math.sin(th), 3);
+        var hy = 13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th);
+        addFwParticle(x, y, hx * hk + rnd(-1, 1) * power * 0.018, -hy * hk + rnd(-1, 1) * power * 0.018,
+          { pal: hp, lifeMin: 1.1, lifeMax: 1.8, sizeMin: 5, sizeMax: 9.5, grav: 16, drag: 1.5 });
+      }
+      rings.push({ x: x, y: y, age: 0, life: 0.5, r1: Math.min(W, H) * 0.11 * (opt.power || 1) });
+    } else if (shape === 'star') {
+      var spal = opt.pal || ['gold', 'warm', 'gold', 'lav', 'ice'];
+      var verts = [];
+      for (var j = 0; j < 10; j++) {
+        var va = -Math.PI / 2 + j * Math.PI / 5;
+        var vr = j % 2 === 0 ? 1 : 0.42;
+        verts.push([Math.cos(va) * vr, Math.sin(va) * vr]);
+      }
+      var sk = power * 0.95;
+      for (i = 0; i < n; i++) {
+        var pos = (i / n) * 10;
+        var idx = Math.floor(pos) % 10;
+        var frac = pos - Math.floor(pos);
+        var v0 = verts[idx], v1 = verts[(idx + 1) % 10];
+        var pxv = v0[0] + (v1[0] - v0[0]) * frac;
+        var pyv = v0[1] + (v1[1] - v0[1]) * frac;
+        addFwParticle(x, y, pxv * sk + rnd(-1, 1) * power * 0.015, pyv * sk + rnd(-1, 1) * power * 0.015,
+          { pal: spal, lifeMin: 1.1, lifeMax: 1.8, sizeMin: 5, sizeMax: 9.5, grav: 14, drag: 1.5 });
+      }
+      rings.push({ x: x, y: y, age: 0, life: 0.5, r1: Math.min(W, H) * 0.12 * (opt.power || 1) });
+    } else if (shape === 'ring') {
+      var rpal = opt.pal || ['ice', 'white', 'gold', 'lav'];
+      for (i = 0; i < n; i++) {
+        ang = (i / n) * TAU + rnd(-0.02, 0.02);
+        sp = power * (0.9 + rnd(-0.04, 0.04));
+        addFwParticle(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp,
+          { pal: rpal, lifeMin: 1.4, lifeMax: 2.0, sizeMin: 5.5, sizeMax: 9.5, grav: 14, drag: 1.1 });
+      }
+      rings.push({ x: x, y: y, age: 0, life: 0.6, r1: Math.min(W, H) * 0.16 * (opt.power || 1) });
+    } else if (shape === 'willow') {
+      var wpal = opt.pal || ['gold', 'gold', 'warm', 'gold', 'warm'];
+      for (i = 0; i < n; i++) {
+        ang = rnd(-Math.PI * 0.94, -Math.PI * 0.06);
+        sp = power * (0.4 + Math.pow(Math.random(), 0.7) * 0.55);
+        addFwParticle(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp,
+          { pal: wpal, lifeMin: 2.0, lifeMax: 3.1, sizeMin: 4.5, sizeMax: 8.5, grav: 88, drag: 1.15 });
+      }
+    } else {
+      var pal = opt.pal || ['gold', 'warm', 'pink', 'violet', 'lav', 'ice'];
+      for (i = 0; i < n; i++) {
+        ang = rnd(TAU);
+        sp = power * Math.pow(Math.random(), 0.55);
+        addFwParticle(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - rnd(0, power * 0.14),
+          { pal: pal, lifeMin: 0.9, lifeMax: 1.75, sizeMin: 5, sizeMax: 11, grav: 52, drag: 1.55 });
+      }
+      rings.push({ x: x, y: y, age: 0, life: 0.55, r1: Math.min(W, H) * 0.135 * (opt.power || 1) });
     }
-    rings.push({ x: x, y: y, age: 0, life: 0.55, r1: Math.min(W, H) * 0.135 * (opt.power || 1) });
   }
 
   function updateFireworks(dt) {
@@ -528,7 +649,7 @@
       autoTimer = rnd(2.2, 4.4);
       var fx = rnd(W * 0.14, W * 0.86);
       var fy = rnd(narrow ? H * 0.19 : H * 0.12, narrow ? H * 0.36 : H * 0.4);
-      spawnFirework(fx, fy, { n: narrow ? 44 : 56, power: rnd(0.75, 1.05) });
+      spawnFirework(fx, fy, { n: narrow ? 52 : 68, power: rnd(0.78, 1.08), shape: pickShape() });
     }
     var dragK, i, p;
     for (i = fw.length - 1; i >= 0; i--) {
@@ -624,6 +745,97 @@
       ctx.drawImage(SPR.warm, m.x - 6, m.y - 6, 12, 12);
       ctx.globalAlpha = 1;
     }
+  }
+
+  /* ---------- 树顶洒落星屑 ---------- */
+  function updateDust(dt) {
+    dustTimer -= dt;
+    if (dustTimer <= 0) {
+      dustTimer = rnd(0.07, 0.18);
+      var tiltNow = TILT + 0.018 * Math.sin(time * 0.45);
+      var yw = 1.07;
+      var ss = FOCAL / (FOCAL - yw * Math.sin(tiltNow));
+      var syBase = cy - yw * Math.cos(tiltNow) * ss * scale;
+      dust.push({
+        x: cx + rnd(-0.08, 0.08) * scale,
+        y: syBase + rnd(-0.02, 0.05) * scale,
+        vx: rnd(-12, 12),
+        vy: rnd(12, 36),
+        sway: rnd(12, 34),
+        w: rnd(0.8, 2.0),
+        ph: rnd(TAU),
+        age: 0,
+        life: rnd(2.2, 3.8),
+        size: rnd(4, 9),
+        c: Math.random() < 0.55 ? 'warm' : (Math.random() < 0.5 ? 'gold' : 'lav')
+      });
+    }
+    for (var i = dust.length - 1; i >= 0; i--) {
+      var d = dust[i];
+      d.age += dt;
+      if (d.age >= d.life || d.y > cy + scale * 1.06) { dust.splice(i, 1); continue; }
+      d.x += (d.vx + Math.sin(time * d.w + d.ph) * d.sway) * dt;
+      d.y += d.vy * dt;
+      d.vy += 6 * dt;
+    }
+    if (dust.length > 70) dust.splice(0, dust.length - 70);
+  }
+
+  function drawDust() {
+    for (var i = 0; i < dust.length; i++) {
+      var d = dust[i];
+      var k = d.age / d.life;
+      var a = Math.sin(Math.PI * k) * (0.55 + 0.45 * Math.sin(time * 5 + d.ph));
+      if (a < 0.02) continue;
+      var ds = d.size * 4.0;
+      ctx.globalAlpha = a > 0.9 ? 0.9 : a;
+      ctx.drawImage(SPR[d.c], d.x - ds / 2, d.y - ds / 2, ds, ds);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- 桌面端鼠标星尘拖尾 ---------- */
+  var lastTrailX = -1, lastTrailY = -1;
+  function onPointerMove(e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    var dx = e.clientX - lastTrailX, dy = e.clientY - lastTrailY;
+    if (dx * dx + dy * dy < 81) return;
+    lastTrailX = e.clientX; lastTrailY = e.clientY;
+    for (var k = 0; k < 2; k++) {
+      trail.push({
+        x: e.clientX + rnd(-5, 5), y: e.clientY + rnd(-5, 5),
+        vx: rnd(-9, 9), vy: rnd(-4, 14),
+        age: 0, life: rnd(0.45, 0.9),
+        size: rnd(4, 8),
+        c: Math.random() < 0.55 ? 'gold' : (Math.random() < 0.5 ? 'lav' : 'ice'),
+        ph: rnd(TAU)
+      });
+    }
+    if (trail.length > 130) trail.splice(0, trail.length - 130);
+  }
+
+  function updateTrail(dt) {
+    for (var i = trail.length - 1; i >= 0; i--) {
+      var p = trail[i];
+      p.age += dt;
+      if (p.age >= p.life) { trail.splice(i, 1); continue; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 12 * dt;
+    }
+  }
+
+  function drawTrail() {
+    for (var i = 0; i < trail.length; i++) {
+      var p = trail[i];
+      var k = p.age / p.life;
+      var a = (1 - k) * (0.55 + 0.45 * Math.sin(p.age * 16 + p.ph));
+      if (a < 0.02) continue;
+      var ds = p.size * (1.1 - 0.5 * k) * 2.2;
+      ctx.globalAlpha = a > 0.85 ? 0.85 : a;
+      ctx.drawImage(SPR[p.c], p.x - ds / 2, p.y - ds / 2, ds, ds);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawPointList(list, tiltNow) {
@@ -739,9 +951,10 @@
     ctx.globalAlpha = 1;
   }
 
-  /* ---------- 音乐：WebAudio 合成《Jingle Bells》（前瞻调度，避免卡顿） ---------- */
+  /* ---------- 音乐：WebAudio 合成《Jingle Bells》（铃声旋律 + 和弦垫 + 低音 + 雪橇铃，前瞻调度） ---------- */
   var audioCtx = null, master = null, musicOn = false;
   var schedTimer = null, noteIndex = 0, nextNoteTime = 0;
+  var noiseBuf = null;
   var BEAT = 0.44;
   var NOTES = {
     'C4': 261.63, 'D4': 293.66, 'E4': 329.63, 'F4': 349.23,
@@ -758,7 +971,26 @@
     ['G4', .5], ['G4', .5], ['F4', .5], ['D4', .5], ['C4', 2]
   ];
 
+  var CHORDS = {
+    C: [130.81, 196.00, 261.63, 329.63],   // C3 G3 C4 E4
+    F: [174.61, 261.63, 349.23, 440.00],   // F3 C4 F4 A4
+    G: [196.00, 293.66, 392.00, 493.88]    // G3 D4 G4 B4
+  };
+  var CHORD_EVENTS = [
+    [0, 8, 'C'], [8, 4, 'F'], [12, 4, 'G'],
+    [16, 8, 'C'], [24, 4, 'F'], [28, 2, 'G'], [30, 2, 'C']
+  ];
+
+  function makeNoiseBuffer(ac) {
+    var len = Math.floor(ac.sampleRate * 0.3);
+    var buf = ac.createBuffer(1, len, ac.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
   function playBell(ac, freq, t, dur) {
+    if (!master) return;
     var o1 = ac.createOscillator(); o1.type = 'sine'; o1.frequency.value = freq;
     var o2 = ac.createOscillator(); o2.type = 'triangle'; o2.frequency.value = freq * 2.001;
     var g = ac.createGain();
@@ -775,11 +1007,74 @@
     o1.stop(end); o2.stop(end);
   }
 
+  // 和弦垫：柔和的低通铺底，让旋律更饱满
+  function playChord(ac, freqs, t, dur) {
+    if (!master) return;
+    var g = ac.createGain();
+    var lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 760;
+    lp.Q.value = 0.3;
+    var peak = 0.05;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.22);
+    g.gain.setValueAtTime(peak, t + Math.max(dur - 0.3, 0.25));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.12);
+    g.connect(lp);
+    lp.connect(master);
+    for (var i = 0; i < freqs.length; i++) {
+      var o = ac.createOscillator();
+      o.type = i === 0 ? 'triangle' : 'sine';
+      o.frequency.value = freqs[i];
+      var og = ac.createGain();
+      og.gain.value = i === 0 ? 1.0 : 0.55;
+      o.connect(og);
+      og.connect(g);
+      o.start(t);
+      o.stop(t + dur + 0.25);
+    }
+  }
+
+  // 雪橇铃：高通噪声短促“沙沙”声
+  function playSleigh(ac, t, accent) {
+    if (!master || !noiseBuf) return;
+    var src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+    var hp = ac.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 5400;
+    var g = ac.createGain();
+    var peak = accent ? 0.05 : 0.028;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(master);
+    src.start(t);
+    src.stop(t + 0.14);
+  }
+
+  function scheduleLoopExtras(t0) {
+    if (!audioCtx || !master) return;
+    for (var i = 0; i < CHORD_EVENTS.length; i++) {
+      var ev = CHORD_EVENTS[i];
+      playChord(audioCtx, CHORDS[ev[2]], t0 + ev[0] * BEAT, ev[1] * BEAT);
+    }
+    for (var b = 0; b < 64; b++) {
+      playSleigh(audioCtx, t0 + b * (BEAT * 0.5), b % 2 === 0);
+    }
+  }
+
   function schedulerTick() {
-    if (!musicOn || !audioCtx) return;
+    if (!musicOn || !audioCtx || !master) return;
     var now = audioCtx.currentTime;
-    if (nextNoteTime < now - 0.25) nextNoteTime = now + 0.06;
+    if (nextNoteTime < now - 0.25) {
+      nextNoteTime = now + 0.06;
+      noteIndex = 0;
+    }
     while (nextNoteTime < now + 0.22) {
+      if (noteIndex === 0) scheduleLoopExtras(nextNoteTime);
       var item = MELODY[noteIndex];
       if (item[0] && NOTES[item[0]]) playBell(audioCtx, NOTES[item[0]], nextNoteTime, item[1] * BEAT);
       nextNoteTime += item[1] * BEAT;
@@ -793,35 +1088,57 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       audioCtx = new AC();
-      master = audioCtx.createGain();
-      master.gain.value = 0;
-      master.connect(audioCtx.destination);
+      noiseBuf = makeNoiseBuffer(audioCtx);
     }
     if (audioCtx.state === 'suspended') audioCtx.resume();
     musicOn = !musicOn;
+    musicBtn.classList.remove('attn');
     musicBtn.classList.toggle('on', musicOn);
     musicBtn.innerHTML = musicOn
       ? '<span class="ico">♪</span>音乐 · 开'
       : '<span class="ico">♪</span>音乐';
     if (musicOn) {
-      master.gain.cancelScheduledValues(audioCtx.currentTime);
-      master.gain.setTargetAtTime(1, audioCtx.currentTime, 0.05);
+      master = audioCtx.createGain();
+      master.gain.value = 0.9;
+      master.connect(audioCtx.destination);
       noteIndex = 0;
-      nextNoteTime = audioCtx.currentTime + 0.1;
+      nextNoteTime = audioCtx.currentTime + 0.12;
       schedulerTick();
       schedTimer = setInterval(schedulerTick, 30);
     } else {
-      master.gain.setTargetAtTime(0, audioCtx.currentTime, 0.06);
       clearInterval(schedTimer);
       schedTimer = null;
+      var oldMaster = master;
+      master = null;
+      if (oldMaster) {
+        try { oldMaster.gain.setTargetAtTime(0, audioCtx.currentTime, 0.04); } catch (err) {}
+        setTimeout(function () { try { oldMaster.disconnect(); } catch (err) {} }, 380);
+      }
     }
   });
 
-  /* ---------- 交互：轻触放烟花 ---------- */
+  // 页面切到后台时暂停音频，回来后恢复
+  document.addEventListener('visibilitychange', function () {
+    if (!audioCtx) return;
+    if (document.hidden) {
+      if (audioCtx.state === 'running') { try { audioCtx.suspend(); } catch (err) {} }
+    } else if (musicOn && audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch (err) {}
+    }
+  });
+
+  /* ---------- 交互：轻触放烟花（随机爱心/五角星/光环/垂柳/球形） ---------- */
+  var attnShown = false;
   canvas.addEventListener('pointerdown', function (e) {
     e.preventDefault();
-    spawnFirework(e.clientX, e.clientY, { n: 72, power: 1.12 });
+    spawnFirework(e.clientX, e.clientY, { n: 84, power: 1.12, shape: pickShape() });
+    if (!musicOn && !attnShown) {
+      attnShown = true;
+      musicBtn.classList.add('attn');
+      setTimeout(function () { musicBtn.classList.remove('attn'); }, 5200);
+    }
   }, { passive: false });
+  canvas.addEventListener('pointermove', onPointerMove, { passive: true });
 
   /* ---------- 主循环 ---------- */
   function frame(now) {
@@ -838,14 +1155,27 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
     ctx.globalCompositeOperation = 'lighter';
+
+    // 星云薄层：缓慢漂移 + 呼吸
+    if (nebCanvas) {
+      var nx = Math.sin(time * 0.12) * W * 0.016;
+      var ny = Math.cos(time * 0.10) * H * 0.012;
+      ctx.globalAlpha = 0.5 + 0.26 * Math.sin(time * 0.3);
+      ctx.drawImage(nebCanvas, nx - W * 0.02, ny - H * 0.02, W * 1.04, H * 1.04);
+      ctx.globalAlpha = 1;
+    }
     drawBgStars();
     updateMeteors(dt);
     drawMeteors();
     drawTree();
     drawStar(time);
+    updateDust(dt);
+    drawDust();
     updateFireworks(dt);
     drawFireworks();
     drawSnow(dt);
+    updateTrail(dt);
+    drawTrail();
     drawTitles(time);
 
     ctx.globalCompositeOperation = 'source-over';
