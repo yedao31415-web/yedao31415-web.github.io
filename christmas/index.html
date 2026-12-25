@@ -137,6 +137,93 @@
     }
   })();
 
+  /* ---------- 十字星芒 / 柔焦光斑 / 顶星旋转光芒 贴图 ---------- */
+  var GLINT = {}, BOKEH = {}, raySprite = null;
+  (function buildGlintsAndBokeh() {
+    var cols = {
+      warm: [255, 246, 220], gold: [255, 214, 140], white: [255, 255, 255],
+      lav: [224, 200, 255], pink: [255, 176, 230], ice: [188, 232, 255],
+      violet: [176, 122, 255]
+    };
+    function ray(g, rgb, angle, len, halfW, alpha) {
+      g.save();
+      g.rotate(angle);
+      var gr = g.createLinearGradient(-len, 0, len, 0);
+      gr.addColorStop(0, 'rgba(' + rgb + ',0)');
+      gr.addColorStop(0.42, 'rgba(' + rgb + ',' + (alpha * 0.55) + ')');
+      gr.addColorStop(0.5, 'rgba(255,255,255,' + alpha + ')');
+      gr.addColorStop(0.58, 'rgba(' + rgb + ',' + (alpha * 0.55) + ')');
+      gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(-len, 0); g.lineTo(0, -halfW); g.lineTo(len, 0); g.lineTo(0, halfW);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+    for (var k in cols) {
+      var rgb = cols[k].join(',');
+      // 十字星芒
+      var s = 64;
+      var c = document.createElement('canvas');
+      c.width = c.height = s;
+      var g = c.getContext('2d');
+      g.translate(s / 2, s / 2);
+      g.globalCompositeOperation = 'lighter';
+      var core = g.createRadialGradient(0, 0, 0, 0, 0, 9);
+      core.addColorStop(0, 'rgba(255,255,255,1)');
+      core.addColorStop(0.35, 'rgba(' + rgb + ',0.95)');
+      core.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = core;
+      g.fillRect(-12, -12, 24, 24);
+      ray(g, rgb, 0, 31, 2.3, 0.95);
+      ray(g, rgb, Math.PI / 2, 31, 2.0, 0.85);
+      ray(g, rgb, Math.PI / 4, 17, 1.4, 0.60);
+      ray(g, rgb, -Math.PI / 4, 17, 1.4, 0.60);
+      GLINT[k] = c;
+
+      // 柔焦光斑（bokeh）
+      var bs = 96;
+      var bc = document.createElement('canvas');
+      bc.width = bc.height = bs;
+      var bg = bc.getContext('2d');
+      var bgr = bg.createRadialGradient(bs / 2, bs / 2, 0, bs / 2, bs / 2, bs / 2);
+      bgr.addColorStop(0, 'rgba(' + rgb + ',0.20)');
+      bgr.addColorStop(0.5, 'rgba(' + rgb + ',0.14)');
+      bgr.addColorStop(0.82, 'rgba(' + rgb + ',0.05)');
+      bgr.addColorStop(1, 'rgba(' + rgb + ',0)');
+      bg.fillStyle = bgr;
+      bg.fillRect(0, 0, bs, bs);
+      BOKEH[k] = bc;
+    }
+
+    // 顶星旋转光芒（256x256，暖白）
+    var rs = 256;
+    var rc = document.createElement('canvas');
+    rc.width = rc.height = rs;
+    var rg = rc.getContext('2d');
+    rg.translate(rs / 2, rs / 2);
+    rg.globalCompositeOperation = 'lighter';
+    for (var ri = 0; ri < 20; ri++) {
+      var ra = (ri / 20) * TAU;
+      var rl = (ri % 2 === 0 ? 1.0 : 0.58) * (rs * 0.47);
+      var rw = (ri % 2 === 0 ? 0.026 : 0.017) * rs;
+      rg.save();
+      rg.rotate(ra);
+      var rgr = rg.createLinearGradient(0, 0, rl, 0);
+      rgr.addColorStop(0, 'rgba(255,236,196,0.55)');
+      rgr.addColorStop(0.35, 'rgba(255,222,164,0.24)');
+      rgr.addColorStop(1, 'rgba(255,205,130,0)');
+      rg.fillStyle = rgr;
+      rg.beginPath();
+      rg.moveTo(0, -rw); rg.lineTo(rl, 0); rg.lineTo(0, rw); rg.lineTo(0, -rw);
+      rg.closePath();
+      rg.fill();
+      rg.restore();
+    }
+    raySprite = rc;
+  })();
+
   /* ---------- 全局状态 ---------- */
   var W = 0, H = 0, DPR = 1;
   var cx = 0, cy = 0, scale = 1, narrow = true;
@@ -161,12 +248,18 @@
   var trail = [];                   // 桌面端鼠标星尘拖尾
   var nebCanvas = null;             // 会漂移呼吸的星云薄层
   var titleBlocks = [];  // 预渲染文字
+  var titleSparkles = []; // 文字周围的闪粉
+  var treeGlints = [];    // 树身上的十字星芒
+  var baseDust = [];      // 树底雪地星尘
+  var bokehs = [];        // 漂浮柔焦光斑
+  var bigSnow = [];       // 近景大雪花（柔焦）
 
   /* ---------- 构建圣诞树粒子（世界坐标，随旋转投影） ---------- */
   function pickColor(list) { return list[(Math.random() * list.length) | 0]; }
 
   function buildTree() {
     treeLight = []; treeFill = []; treeDust = []; ribbons = []; ornaments = [];
+    treeGlints = []; baseDust = [];
 
     // 1) 螺旋树枝（12 条），更密的细颗粒构成锥形树冠
     var BRANCHES = 12, perBranch = 122;
@@ -226,12 +319,12 @@
       });
     }
 
-    // 3) 缠绕树身的发光灯带（3 条，小颗粒串成）
-    var ribbonPalette = ['warm', 'gold', 'warm'];
-    for (var r = 0; r < 3; r++) {
-      var ra0 = (r / 3) * TAU + 0.5;
-      var rturns = 4.4 + r * 0.5;
-      var rn = 205;
+    // 3) 缠绕树身的发光灯带（4 条，小珠串成，更亮更清楚）
+    var ribbonPalette = ['warm', 'gold', 'pink', 'warm'];
+    for (var r = 0; r < 4; r++) {
+      var ra0 = (r / 4) * TAU + 0.5;
+      var rturns = 4.1 + r * 0.45;
+      var rn = 215;
       for (var m = 0; m < rn; m++) {
         var tr = 0.035 + (m / rn) * 0.955;
         if (tr < 0.06) continue;
@@ -239,9 +332,9 @@
           a: ra0 + tr * rturns * TAU,
           rad: RMAX * Math.pow(tr, 0.9) * 1.05,
           y: 1 - 2 * tr + rnd(-0.008, 0.008),
-          sz: rnd(0.050, 0.080) * (0.8 + 0.2 * tr),
+          sz: rnd(0.056, 0.090) * (0.8 + 0.2 * tr),
           c: ribbonPalette[r],
-          alpha: rnd(0.92, 1.28),
+          alpha: rnd(1.0, 1.42),
           tw: rnd(1.6, 3.4),
           ph: rnd(TAU)
         });
@@ -250,16 +343,48 @@
 
     // 4) 大彩球（闪烁）
     var ballPalette = ['gold', 'pink', 'ice', 'violet', 'warm'];
-    for (var o = 0; o < 34; o++) {
+    for (var o = 0; o < 36; o++) {
       var to = 0.07 + Math.pow(Math.random(), 0.8) * 0.88;
       ornaments.push({
         a: rnd(TAU),
         rad: RMAX * Math.pow(to, 0.9) * rnd(0.96, 1.02),
         y: 1 - 2 * to,
-        sz: rnd(0.085, 0.145),
+        sz: rnd(0.085, 0.148),
         c: pickColor(ballPalette),
         alpha: rnd(0.85, 1),
         tw: rnd(1.8, 4.2),
+        ph: rnd(TAU)
+      });
+    }
+
+    // 5) 十字星芒：散落树身的大颗闪光
+    var glintCols = ['warm', 'gold', 'white', 'lav', 'pink'];
+    for (var gg = 0; gg < 26; gg++) {
+      var tg = 0.06 + Math.pow(Math.random(), 0.85) * 0.90;
+      treeGlints.push({
+        a: rnd(TAU),
+        rad: RMAX * Math.pow(tg, 0.9) * rnd(0.98, 1.12),
+        y: 1 - 2 * tg + rnd(-0.01, 0.01),
+        sz: rnd(0.10, 0.20),
+        c: pickColor(glintCols),
+        tw: rnd(1.4, 3.4),
+        ph: rnd(TAU)
+      });
+    }
+
+    // 6) 树底雪地基座：一圈闪烁的细碎星尘，像雪地上的碎钻
+    var baseCols = ['gold', 'warm', 'lav', 'pink', 'violet', 'ice', 'warm', 'gold'];
+    for (var bd = 0; bd < 130; bd++) {
+      var ba = rnd(TAU);
+      var brr = RMAX * (0.35 + Math.pow(Math.random(), 0.7) * 1.15);
+      baseDust.push({
+        a: ba,
+        rad: brr,
+        y: -1.0 + rnd(-0.015, 0.045) + (brr / RMAX) * 0.015,
+        sz: rnd(0.016, 0.044),
+        c: pickColor(baseCols),
+        alpha: rnd(0.30, 0.85),
+        tw: rnd(1.6, 4.2),
         ph: rnd(TAU)
       });
     }
@@ -293,131 +418,267 @@
         c: Math.random() < 0.75 ? 'warm' : 'ice'
       });
     }
+    bigSnow = [];
+    var bigN = narrow ? 6 : 8;
+    for (var bs = 0; bs < bigN; bs++) {
+      bigSnow.push({
+        x: rnd(W), y: rnd(H),
+        r: rnd(9, 20),
+        vy: rnd(10, 22),
+        vx: rnd(-6, 6),
+        sway: rnd(10, 26),
+        w: rnd(0.3, 0.8),
+        ph: rnd(TAU),
+        a: rnd(0.10, 0.20),
+        c: Math.random() < 0.5 ? 'ice' : 'warm'
+      });
+    }
   }
 
   /* ---------- 烘焙静态背景（深空渐变 + 星云带 + 银河星带 + 亮星 + 暗角 + 地面光晕），每帧只贴一张图 ---------- */
   function bakeStaticBg() {
-    var c = document.createElement('canvas');
-    c.width = Math.round(W * DPR);
-    c.height = Math.round(H * DPR);
-    var g = c.getContext('2d');
-    g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    var base = Math.max(W, H);
-    var gauss = function () { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 2; };
+      var c = document.createElement('canvas');
+      c.width = Math.round(W * DPR);
+      c.height = Math.round(H * DPR);
+      var g = c.getContext('2d');
+      g.setTransform(DPR, 0, 0, DPR, 0, 0);
+      var base = Math.max(W, H);
+      var gauss = function () { return (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 2; };
 
-    // 1) 深空渐变
-    var bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#04021a');
-    bg.addColorStop(0.35, '#0b0630');
-    bg.addColorStop(0.58, '#150b44');
-    bg.addColorStop(0.78, '#0c0629');
-    bg.addColorStop(1, '#03010e');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, W, H);
+      // 1) 深空渐变：顶部深靛蓝 → 中部星云紫 → 底部近黑
+      var bg = g.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#030116');
+      bg.addColorStop(0.32, '#090428');
+      bg.addColorStop(0.55, '#140a3e');
+      bg.addColorStop(0.78, '#0b0526');
+      bg.addColorStop(1, '#02010b');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
 
-    g.globalCompositeOperation = 'lighter';
+      g.globalCompositeOperation = 'lighter';
 
-    function puff(x, y, r, rgb, a) {
-      var gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
-      gr.addColorStop(0.5, 'rgba(' + rgb + ',' + (a * 0.5) + ')');
-      gr.addColorStop(1, 'rgba(' + rgb + ',0)');
-      g.fillStyle = gr;
-      g.fillRect(x - r, y - r, r * 2, r * 2);
-    }
+      function puff(x, y, r, rgb, a) {
+        var gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
+        gr.addColorStop(0.45, 'rgba(' + rgb + ',' + (a * 0.5) + ')');
+        gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+        g.fillStyle = gr;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
 
-    // 2) 主星云带：从左下向右上延展的紫色云团
-    var cloudCols = ['118,58,236', '164,84,250', '186,72,238', '86,62,222', '214,96,250'];
-    for (var i = 0; i < 96; i++) {
-      var u = Math.random();
-      var px = (-0.08 + u * 1.16) * W + gauss() * W * 0.06;
-      var py = (0.66 - u * 0.44 + 0.07 * Math.sin(u * 3.3) + gauss() * 0.10) * H;
-      var pr = (0.06 + Math.random() * 0.13) * base;
-      puff(px, py, pr, cloudCols[(Math.random() * cloudCols.length) | 0], 0.028 + Math.random() * 0.045);
-    }
-    // 3) 右侧偏上的洋红亮星云团
-    for (var i2 = 0; i2 < 22; i2++) {
-      var px2 = (0.77 + gauss() * 0.13) * W;
-      var py2 = (0.27 + gauss() * 0.12) * H;
-      puff(px2, py2, (0.05 + Math.random() * 0.10) * base, i2 % 3 === 0 ? '240,120,255' : '196,80,246', 0.035 + Math.random() * 0.045);
-    }
-    // 4) 左下角淡蓝紫云
-    for (var i3 = 0; i3 < 24; i3++) {
-      var px3 = (0.14 + gauss() * 0.16) * W;
-      var py3 = (0.77 + gauss() * 0.10) * H;
-      puff(px3, py3, (0.05 + Math.random() * 0.09) * base, '86,64,220', 0.04 + Math.random() * 0.04);
-    }
+      // 椭圆云缕：让星云呈丝缕/云带状，而不是一个个圆斑
+      function epuff(x, y, rx, ry, rot, rgb, a) {
+        g.save();
+        g.translate(x, y);
+        g.rotate(rot);
+        g.scale(1, ry / rx);
+        var gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+        gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')');
+        gr.addColorStop(0.4, 'rgba(' + rgb + ',' + (a * 0.62) + ')');
+        gr.addColorStop(0.75, 'rgba(' + rgb + ',' + (a * 0.18) + ')');
+        gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(0, 0, rx, 0, TAU);
+        g.fill();
+        g.restore();
+      }
 
-    // 5) 银河星带：斜向密集的细微星尘
-    for (var m = 0; m < 520; m++) {
-      var u2 = Math.random();
-      var mx = u2 * W + gauss() * W * 0.02;
-      var my = (0.86 - 0.72 * u2 + 0.05 * Math.sin(u2 * 4.2) + gauss() * 0.055) * H;
-      var mr = 1.2 + Math.random() * 2.6;
-      g.globalAlpha = 0.2 + Math.random() * 0.5;
-      g.drawImage(SPR[Math.random() < 0.72 ? 'white' : (Math.random() < 0.5 ? 'ice' : 'lav')], mx - mr, my - mr, mr * 2, mr * 2);
-    }
-    g.globalAlpha = 1;
+      // 暗尘带：用“正常”叠加压暗已有星云，刻出云层明暗纹理
+      function dustLane(x, y, rx, ry, rot, a) {
+        g.save();
+        g.globalCompositeOperation = 'source-over';
+        g.translate(x, y);
+        g.rotate(rot);
+        g.scale(1, ry / rx);
+        var gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+        gr.addColorStop(0, 'rgba(5,2,18,' + a + ')');
+        gr.addColorStop(0.6, 'rgba(5,2,18,' + (a * 0.5) + ')');
+        gr.addColorStop(1, 'rgba(5,2,18,0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(0, 0, rx, 0, TAU);
+        g.fill();
+        g.restore();
+      }
 
-    // 6) 烘焙亮星（细小十字星芒）
-    var brights = [
-      [0.09, 0.16, 1.0], [0.90, 0.13, 1.1], [0.06, 0.45, 0.75], [0.95, 0.48, 0.85],
-      [0.19, 0.88, 0.7], [0.82, 0.90, 0.8], [0.11, 0.70, 0.65], [0.91, 0.72, 0.7],
-      [0.60, 0.055, 0.55], [0.38, 0.045, 0.5]
-    ];
-    for (var b2 = 0; b2 < brights.length; b2++) {
-      var bx2 = brights[b2][0] * W, by2 = brights[b2][1] * H, bs = brights[b2][2] * base * 0.010;
-      var halo = g.createRadialGradient(bx2, by2, 0, bx2, by2, bs * 2.6);
-      halo.addColorStop(0, 'rgba(255,250,235,0.95)');
-      halo.addColorStop(0.2, 'rgba(226,212,255,0.5)');
-      halo.addColorStop(0.55, 'rgba(180,160,255,0.12)');
-      halo.addColorStop(1, 'rgba(160,140,255,0)');
-      g.fillStyle = halo;
-      g.beginPath();
-      g.arc(bx2, by2, bs * 2.6, 0, TAU);
-      g.fill();
-      g.globalAlpha = 0.75;
-      g.drawImage(SPR.warm, bx2 - bs * 3.6, by2 - bs * 0.2, bs * 7.2, bs * 0.4);
-      g.drawImage(SPR.warm, bx2 - bs * 0.2, by2 - bs * 3.6, bs * 0.4, bs * 7.2);
+      // 2) 主星云带：左下 → 右上的紫色星云，多层椭圆云缕叠加
+      var bandCols = ['112,54,232', '146,76,246', '176,86,246', '84,66,224', '206,96,248', '128,92,255'];
+      for (var i = 0; i < 150; i++) {
+        var u = Math.random();
+        var px = (-0.10 + u * 1.20) * W + gauss() * W * 0.055;
+        var py = (0.68 - u * 0.44 + 0.065 * Math.sin(u * 3.1) + gauss() * 0.085) * H;
+        var rot = -0.45 + gauss() * 0.5;
+        var rx = (0.045 + Math.random() * 0.12) * base;
+        var ry = rx * (0.30 + Math.random() * 0.38);
+        epuff(px, py, rx, ry, rot, bandCols[(Math.random() * bandCols.length) | 0], 0.030 + Math.random() * 0.036);
+      }
+      // 3) 左下方紫蓝云团（更厚更亮）
+      for (var i3 = 0; i3 < 42; i3++) {
+        var px3 = (0.12 + gauss() * 0.15) * W;
+        var py3 = (0.74 + gauss() * 0.09) * H;
+        var rx3 = (0.04 + Math.random() * 0.10) * base;
+        epuff(px3, py3, rx3, rx3 * (0.42 + Math.random() * 0.3), -0.35 + gauss() * 0.4,
+          i3 % 4 === 0 ? '86,84,248' : (i3 % 3 === 0 ? '176,96,255' : '116,58,236'), 0.036 + Math.random() * 0.042);
+      }
+      // 4) 右上方洋红星云团：中心更亮、外圈偏紫
+      for (var i2 = 0; i2 < 46; i2++) {
+        var px2 = (0.80 + gauss() * 0.11) * W;
+        var py2 = (0.24 + gauss() * 0.085) * H;
+        var rx2 = (0.035 + Math.random() * 0.085) * base;
+        var core2 = Math.random() < 0.42;
+        epuff(px2, py2, rx2, rx2 * (0.48 + Math.random() * 0.3), -0.4 + gauss() * 0.5,
+          core2 ? '255,150,232' : (i2 % 2 ? '214,92,250' : '172,88,255'), core2 ? 0.062 + Math.random() * 0.05 : 0.036 + Math.random() * 0.04);
+      }
+      // 4.5) 中央树后方的柔光星云（烘托树体轮廓）
+      for (var i4 = 0; i4 < 26; i4++) {
+        var px4 = (0.5 + gauss() * 0.13) * W;
+        var py4 = (0.50 + gauss() * 0.12) * H;
+        var rx4 = (0.07 + Math.random() * 0.10) * base;
+        epuff(px4, py4, rx4, rx4 * 0.62, -0.35, i4 % 2 ? '132,82,240' : '176,112,255', 0.026 + Math.random() * 0.026);
+      }
+      // 4.6) 暗尘带：切开云团形成纹理
+      g.globalCompositeOperation = 'lighter';
+      for (var d1 = 0; d1 < 16; d1++) {
+        var du = Math.random();
+        var dpx = (-0.05 + du * 1.08) * W;
+        var dpy = (0.66 - du * 0.42 + gauss() * 0.06) * H;
+        var drx = (0.03 + Math.random() * 0.075) * base;
+        dustLane(dpx, dpy, drx, drx * 0.34, -0.5 + gauss() * 0.5, 0.12 + Math.random() * 0.12);
+      }
+      g.globalCompositeOperation = 'lighter';
+
+      // 5) 银河星带：斜向淡乳白/淡紫光带 + 密集细星尘
+      for (var gb = 0; gb < 46; gb++) {
+        var gu = gb / 45;
+        var gx = gu * W;
+        var gy = (0.84 - 0.70 * gu + 0.05 * Math.sin(gu * 4.2)) * H;
+        epuff(gx, gy, (0.06 + Math.random() * 0.06) * base, (0.018 + Math.random() * 0.018) * base, -0.5,
+          gb % 3 === 0 ? '220,205,255' : '160,150,255', 0.028 + Math.random() * 0.022);
+      }
+      for (var m = 0; m < 680; m++) {
+        var u2 = Math.random();
+        var mx = u2 * W + gauss() * W * 0.022;
+        var my = (0.86 - 0.72 * u2 + 0.05 * Math.sin(u2 * 4.2) + gauss() * 0.05) * H;
+        var mr = 1.0 + Math.random() * 2.4;
+        g.globalAlpha = 0.18 + Math.random() * 0.52;
+        g.drawImage(SPR[Math.random() < 0.72 ? 'white' : (Math.random() < 0.5 ? 'ice' : 'lav')], mx - mr, my - mr, mr * 2, mr * 2);
+      }
       g.globalAlpha = 1;
+
+      // 5.55) 星云团内部的细碎星尘：让云团看起来由无数小星点组成
+      for (var nd = 0; nd < 560; nd++) {
+        var pickN = Math.random();
+        var nx0, ny0;
+        if (pickN < 0.42) {
+          nx0 = (0.12 + gauss() * 0.17) * W;
+          ny0 = (0.73 + gauss() * 0.11) * H;
+        } else if (pickN < 0.80) {
+          nx0 = (0.80 + gauss() * 0.13) * W;
+          ny0 = (0.24 + gauss() * 0.09) * H;
+        } else {
+          var tn = Math.random();
+          nx0 = tn * W;
+          ny0 = (0.68 - tn * 0.44 + gauss() * 0.06) * H;
+        }
+        var nr = 1.0 + Math.random() * 2.2;
+        g.globalAlpha = 0.25 + Math.random() * 0.6;
+        g.drawImage(SPR[pickColor(['white', 'lav', 'pink', 'gold', 'ice'])], nx0 - nr, ny0 - nr, nr * 2, nr * 2);
+      }
+      g.globalAlpha = 1;
+
+      // 5.5) 细密远景星点（烘焙进背景，不耗每帧性能）
+      for (var fs = 0; fs < 230; fs++) {
+        var fx = rnd(W), fy = rnd(H * 0.95);
+        var fr = 0.9 + Math.random() * 1.8;
+        g.globalAlpha = 0.2 + Math.random() * 0.55;
+        g.drawImage(SPR[pickColor(['white', 'white', 'ice', 'lav', 'gold'])], fx - fr, fy - fr, fr * 2, fr * 2);
+      }
+      g.globalAlpha = 1;
+
+      // 6) 烘焙亮星（细小十字星芒）
+      var brights = [
+        [0.09, 0.16, 1.0], [0.90, 0.13, 1.1], [0.06, 0.45, 0.75], [0.95, 0.48, 0.85],
+        [0.19, 0.88, 0.7], [0.82, 0.90, 0.8], [0.11, 0.70, 0.65], [0.91, 0.72, 0.7],
+        [0.60, 0.055, 0.55], [0.38, 0.045, 0.5], [0.74, 0.58, 0.5], [0.27, 0.24, 0.45]
+      ];
+      for (var b2 = 0; b2 < brights.length; b2++) {
+        var bx2 = brights[b2][0] * W, by2 = brights[b2][1] * H, bs = brights[b2][2] * base * 0.010;
+        var halo = g.createRadialGradient(bx2, by2, 0, bx2, by2, bs * 2.6);
+        halo.addColorStop(0, 'rgba(255,250,235,0.95)');
+        halo.addColorStop(0.2, 'rgba(226,212,255,0.5)');
+        halo.addColorStop(0.55, 'rgba(180,160,255,0.12)');
+        halo.addColorStop(1, 'rgba(160,140,255,0)');
+        g.fillStyle = halo;
+        g.beginPath();
+        g.arc(bx2, by2, bs * 2.6, 0, TAU);
+        g.fill();
+        g.globalAlpha = 0.75;
+        g.drawImage(SPR.warm, bx2 - bs * 3.6, by2 - bs * 0.2, bs * 7.2, bs * 0.4);
+        g.drawImage(SPR.warm, bx2 - bs * 0.2, by2 - bs * 3.6, bs * 0.4, bs * 7.2);
+        g.globalAlpha = 1;
+      }
+
+      // 7) 暗角
+      g.globalCompositeOperation = 'source-over';
+      var vg = g.createRadialGradient(cx, H * 0.48, Math.min(W, H) * 0.28, cx, H * 0.48, Math.max(W, H) * 0.80);
+      vg.addColorStop(0, 'rgba(4,2,14,0)');
+      vg.addColorStop(0.62, 'rgba(4,2,14,0.20)');
+      vg.addColorStop(1, 'rgba(3,1,10,0.62)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, W, H);
+
+      // 8) 树后光晕 + 地面光晕（加了暖金内圈，让树像立在发光雪地上）
+      g.globalCompositeOperation = 'lighter';
+      var g2 = g.createRadialGradient(cx, cy - scale * 0.05, 0, cx, cy - scale * 0.05, scale * 1.22);
+      g2.addColorStop(0, 'rgba(138,80,224,0.30)');
+      g2.addColorStop(0.55, 'rgba(92,48,180,0.13)');
+      g2.addColorStop(1, 'rgba(40,16,96,0)');
+      g.fillStyle = g2;
+      g.beginPath();
+      g.arc(cx, cy - scale * 0.05, scale * 1.22, 0, TAU);
+      g.fill();
+
+      // 树后柔光射线（静态烘焙，不耗每帧性能）
+      g.save();
+      g.translate(cx, cy - scale * 0.05);
+      g.rotate(0.18);
+      g.globalAlpha = 0.17;
+      var ar = scale * 2.15;
+      g.drawImage(raySprite, -ar / 2, -ar / 2, ar, ar);
+      g.restore();
+      g.globalAlpha = 1;
+
+      g.save();
+      g.translate(cx, cy + scale * 1.00);
+      g.scale(1, 0.30);
+      var R2 = scale * 1.30;
+      var gg = g.createRadialGradient(0, 0, 0, 0, 0, R2);
+      gg.addColorStop(0, 'rgba(224,186,255,0.52)');
+      gg.addColorStop(0.35, 'rgba(132,84,236,0.30)');
+      gg.addColorStop(1, 'rgba(60,20,120,0)');
+      g.fillStyle = gg;
+      g.beginPath();
+      g.arc(0, 0, R2, 0, TAU);
+      g.fill();
+      g.restore();
+
+      g.save();
+      g.translate(cx, cy + scale * 0.99);
+      g.scale(1, 0.24);
+      var R3 = scale * 0.72;
+      var gg2 = g.createRadialGradient(0, 0, 0, 0, 0, R3);
+      gg2.addColorStop(0, 'rgba(255,214,172,0.30)');
+      gg2.addColorStop(0.5, 'rgba(255,180,150,0.12)');
+      gg2.addColorStop(1, 'rgba(255,160,120,0)');
+      g.fillStyle = gg2;
+      g.beginPath();
+      g.arc(0, 0, R3, 0, TAU);
+      g.fill();
+      g.restore();
+
+      bgCanvas = c;
     }
-
-    // 7) 暗角
-    g.globalCompositeOperation = 'source-over';
-    var vg = g.createRadialGradient(cx, H * 0.48, Math.min(W, H) * 0.26, cx, H * 0.48, Math.max(W, H) * 0.78);
-    vg.addColorStop(0, 'rgba(4,2,14,0)');
-    vg.addColorStop(0.62, 'rgba(4,2,14,0.24)');
-    vg.addColorStop(1, 'rgba(3,1,10,0.68)');
-    g.fillStyle = vg;
-    g.fillRect(0, 0, W, H);
-
-    // 8) 地面光晕 + 树后柔光
-    g.globalCompositeOperation = 'lighter';
-    g.save();
-    g.translate(cx, cy + scale * 0.98);
-    g.scale(1, 0.30);
-    var R2 = scale * 1.22;
-    var gg = g.createRadialGradient(0, 0, 0, 0, 0, R2);
-    gg.addColorStop(0, 'rgba(214,178,255,0.50)');
-    gg.addColorStop(0.35, 'rgba(132,84,236,0.30)');
-    gg.addColorStop(1, 'rgba(60,20,120,0)');
-    g.fillStyle = gg;
-    g.beginPath();
-    g.arc(0, 0, R2, 0, TAU);
-    g.fill();
-    g.restore();
-
-    var g2 = g.createRadialGradient(cx, cy - scale * 0.05, 0, cx, cy - scale * 0.05, scale * 1.18);
-    g2.addColorStop(0, 'rgba(124,70,214,0.26)');
-    g2.addColorStop(0.6, 'rgba(84,44,168,0.11)');
-    g2.addColorStop(1, 'rgba(40,16,96,0)');
-    g.fillStyle = g2;
-    g.beginPath();
-    g.arc(cx, cy - scale * 0.05, scale * 1.18, 0, TAU);
-    g.fill();
-
-    bgCanvas = c;
-  }
 
   /* ---------- 低分辨率星云薄层（每帧轻微漂移 + 呼吸，让背景“活”起来） ---------- */
   function bakeNebulaLayer() {
@@ -456,6 +717,36 @@
     nebCanvas = c;
   }
 
+  /* ---------- 漂浮柔焦光斑 ---------- */
+  function buildBokeh() {
+    bokehs = [];
+    var n = narrow ? 7 : 9;
+    var cols = ['violet', 'pink', 'gold', 'ice', 'lav'];
+    for (var i = 0; i < n; i++) {
+      bokehs.push({
+        x: rnd(W), y: rnd(H),
+        r: rnd(14, narrow ? 42 : 58),
+        vy: rnd(-13, -5),
+        sway: rnd(8, 22), w: rnd(0.18, 0.55), ph: rnd(TAU),
+        tw: rnd(0.35, 1.0), ph2: rnd(TAU),
+        c: pickColor(cols), a: rnd(0.06, 0.15)
+      });
+    }
+  }
+
+  function updateDrawBokeh(dt) {
+    for (var i = 0; i < bokehs.length; i++) {
+      var b = bokehs[i];
+      b.y += b.vy * dt;
+      if (b.y < -b.r * 1.2) { b.y = H + b.r * 1.2; b.x = rnd(W); }
+      var x = b.x + Math.sin(time * b.w + b.ph) * b.sway;
+      var a = b.a * (0.65 + 0.35 * Math.sin(time * b.tw + b.ph2));
+      ctx.globalAlpha = a < 0.005 ? 0 : a;
+      ctx.drawImage(BOKEH[b.c], x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   /* ---------- 预渲染文字（避免每帧 shadowBlur，更清晰也更省性能） ---------- */
   var CN_FONT = '"Ma Shan Zheng","STKaiti","KaiTi","Kaiti SC","Noto Serif SC","Songti SC",serif';
   var EN_FONT = '"Great Vibes","Snell Roundhand","Apple Chancery","Brush Script MT",cursive';
@@ -483,20 +774,21 @@
     var cyL = h / 2;
     for (var i = 0; i < chars.length; i++) {
       var px = startX + i * (size + gap);
-      g.shadowColor = 'rgba(186,132,255,0.95)';
-      g.shadowBlur = size * 0.5;
-      g.fillStyle = 'rgba(186,142,255,0.85)';
+      g.shadowColor = 'rgba(176,112,255,0.98)';
+      g.shadowBlur = size * 0.60;
+      g.fillStyle = 'rgba(190,132,255,0.90)';
       g.fillText(chars[i], px, cyL);
-      g.shadowColor = 'rgba(255,224,150,0.95)';
-      g.shadowBlur = size * 0.26;
+      g.shadowColor = 'rgba(255,170,232,0.90)';
+      g.shadowBlur = size * 0.28;
       var grad = g.createLinearGradient(0, cyL - size * 0.55, 0, cyL + size * 0.55);
       grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.45, '#fff4d2');
-      grad.addColorStop(1, '#ffcd85');
+      grad.addColorStop(0.42, '#fff2e2');
+      grad.addColorStop(0.75, '#ffd8e8');
+      grad.addColorStop(1, '#f6c6ff');
       g.fillStyle = grad;
       g.fillText(chars[i], px, cyL);
     }
-    return { canvas: mc.c, x: centerX - w / 2, y: centerY - h / 2, w: w, h: h, ph: rnd(TAU) };
+    return { canvas: mc.c, x: centerX - w / 2, y: centerY - h / 2, w: w, h: h, ph: rnd(TAU), size: size, sparkle: 18 };
   }
 
   function bakeEN(text, centerX, centerY, size) {
@@ -515,7 +807,7 @@
     g.fillText(text, w / 2, h / 2);
     g.shadowBlur = size * 0.18;
     g.fillText(text, w / 2, h / 2);
-    return { canvas: mc.c, x: centerX - w / 2, y: centerY - h / 2, w: w, h: h, ph: 0, noShimmer: true };
+    return { canvas: mc.c, x: centerX - w / 2, y: centerY - h / 2, w: w, h: h, ph: 0, noShimmer: true, size: size, sparkle: 12 };
   }
 
   function bakeSub(text, centerX, centerY, size) {
@@ -554,6 +846,24 @@
     // 小字
     var sSize = narrow ? 12 : 15;
     titleBlocks.push(bakeSub('愿 漫 长 冬 夜 · 有 人 为 你 点 灯', cx, my + mSize * 1.02, sSize));
+
+    // 文字周围随机撒一些闪粉，闪烁时像碎钻
+    titleSparkles = [];
+    var spCols = ['white', 'warm', 'gold', 'lav', 'pink', 'ice'];
+    for (var tb = 0; tb < titleBlocks.length; tb++) {
+      var b = titleBlocks[tb];
+      if (!b.sparkle) continue;
+      for (var si = 0; si < b.sparkle; si++) {
+        titleSparkles.push({
+          x: b.x + rnd(b.w * 0.06, b.w * 0.94),
+          y: b.y + rnd(b.h * 0.20, b.h * 0.82),
+          s: Math.max(7, b.size * rnd(0.14, 0.30)),
+          c: pickColor(spCols),
+          sp: rnd(1.6, 4.2),
+          ph: rnd(TAU)
+        });
+      }
+    }
   }
 
   /* ---------- 自适应尺寸 ---------- */
@@ -571,6 +881,7 @@
     buildBackground();
     bakeStaticBg();
     bakeNebulaLayer();
+    buildBokeh();
     buildTitleCache();
   }
 
@@ -870,10 +1181,33 @@
       var depth = clamp((z2 + 1.0) / 2.0, 0, 1.25);
       var tw = 0.52 + 0.48 * Math.sin(time * p.tw + p.ph);
       var a = p.alpha * (0.30 + 0.70 * depth) * tw;
-      if (a < 0.012) continue;
+      if (a < 0.02) continue;
       var d = p.sz * scale * s;
       ctx.globalAlpha = a > 1 ? 1 : a;
       ctx.drawImage(SPR[p.c], sx - d / 2, sy - d / 2, d, d);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawGlints(tiltNow) {
+    var ct = Math.cos(tiltNow), st = Math.sin(tiltNow);
+    for (var i = 0; i < treeGlints.length; i++) {
+      var p = treeGlints[i];
+      var ang = p.a + rotY;
+      var x = Math.cos(ang) * p.rad;
+      var z = Math.sin(ang) * p.rad;
+      var y2 = p.y * ct - z * st;
+      var z2 = p.y * st + z * ct;
+      var s = FOCAL / (FOCAL - z2);
+      var sx = cx + x * s * scale;
+      var sy = cy - y2 * s * scale;
+      var depth = clamp((z2 + 1.0) / 2.0, 0, 1.25);
+      var pulse = Math.pow(0.5 + 0.5 * Math.sin(time * p.tw + p.ph), 1.6);
+      var a = (0.25 + 0.75 * depth) * (0.15 + 0.85 * pulse);
+      if (a < 0.03) continue;
+      var d = p.sz * scale * s * (0.72 + 0.5 * pulse);
+      ctx.globalAlpha = a > 1 ? 1 : a;
+      ctx.drawImage(GLINT[p.c], sx - d / 2, sy - d / 2, d, d);
     }
     ctx.globalAlpha = 1;
   }
@@ -883,8 +1217,10 @@
     drawPointList(treeFill, tiltNow);
     drawPointList(treeLight, tiltNow);
     drawPointList(treeDust, tiltNow);
+    drawPointList(baseDust, tiltNow);
     drawPointList(ribbons, tiltNow);
     drawPointList(ornaments, tiltNow);
+    drawGlints(tiltNow);
   }
 
   function drawStar(t) {
@@ -907,6 +1243,15 @@
     ctx.beginPath();
     ctx.arc(sx, sy, R * 1.7, 0, TAU);
     ctx.fill();
+
+    // 缓慢旋转的放射光芒
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(time * 0.22);
+    ctx.globalAlpha = 0.55 * pulse;
+    var RD = R * 4.4;
+    ctx.drawImage(raySprite, -RD / 2, -RD / 2, RD, RD);
+    ctx.restore();
 
     // 十字星芒
     ctx.save();
@@ -941,6 +1286,16 @@
 
   /* ---------- 雪花 ---------- */
   function drawSnow(dt) {
+    for (var j = 0; j < bigSnow.length; j++) {
+      var bs = bigSnow[j];
+      bs.x += (bs.vx + Math.sin(time * bs.w + bs.ph) * bs.sway) * dt;
+      bs.y += bs.vy * dt;
+      if (bs.y > H + 30) { bs.y = -30; bs.x = rnd(W); }
+      if (bs.x < -34) bs.x = W + 24; else if (bs.x > W + 34) bs.x = -24;
+      ctx.globalAlpha = bs.a;
+      var bd = bs.r * 2;
+      ctx.drawImage(BOKEH[bs.c], bs.x - bs.r, bs.y - bs.r, bd, bd);
+    }
     for (var i = 0; i < snows.length; i++) {
       var s = snows[i];
       s.x += (s.vx + Math.sin(time * s.w + s.ph) * s.amp) * dt;
@@ -965,6 +1320,19 @@
         ctx.globalAlpha = 0.86 + 0.14 * Math.sin(t * 1.7 + b.ph);
       }
       ctx.drawImage(b.canvas, b.x, b.y, b.w, b.h);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTitleSparkles() {
+    for (var i = 0; i < titleSparkles.length; i++) {
+      var s = titleSparkles[i];
+      var v = Math.sin(time * s.sp + s.ph);
+      if (v <= 0.15) continue;
+      var a = Math.pow((v - 0.15) / 0.85, 1.7) * 0.95;
+      ctx.globalAlpha = a;
+      var d = s.s * (0.55 + 0.75 * a);
+      ctx.drawImage(GLINT[s.c], s.x - d / 2, s.y - d / 2, d, d);
     }
     ctx.globalAlpha = 1;
   }
@@ -1279,6 +1647,7 @@
       ctx.drawImage(nebCanvas, nx - W * 0.02, ny - H * 0.02, W * 1.04, H * 1.04);
       ctx.globalAlpha = 1;
     }
+    updateDrawBokeh(dt);
     drawBgStars();
     updateMeteors(dt);
     drawMeteors();
@@ -1292,6 +1661,7 @@
     updateTrail(dt);
     drawTrail();
     drawTitles(time);
+    drawTitleSparkles();
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
