@@ -106,7 +106,7 @@
     return a + Math.random() * (b - a);
   };
 
-  /* ---------- 调色板与发光精灵（紧凑亮核，画面更锐利） ---------- */
+  /* ---------- 调色板与发光精灵（更紧的亮核，颗粒分明不糊） ---------- */
   var COLORS = {
     gold:   [255, 204, 118],
     warm:   [255, 245, 218],
@@ -126,10 +126,10 @@
       var g = c.getContext('2d');
       var gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
       gr.addColorStop(0,    'rgba(' + rgb + ',1)');
-      gr.addColorStop(0.10, 'rgba(' + rgb + ',1)');
-      gr.addColorStop(0.20, 'rgba(' + rgb + ',0.62)');
-      gr.addColorStop(0.42, 'rgba(' + rgb + ',0.16)');
-      gr.addColorStop(0.72, 'rgba(' + rgb + ',0.03)');
+      gr.addColorStop(0.13, 'rgba(' + rgb + ',1)');
+      gr.addColorStop(0.22, 'rgba(' + rgb + ',0.50)');
+      gr.addColorStop(0.38, 'rgba(' + rgb + ',0.10)');
+      gr.addColorStop(0.62, 'rgba(' + rgb + ',0.018)');
       gr.addColorStop(1,    'rgba(' + rgb + ',0)');
       g.fillStyle = gr;
       g.fillRect(0, 0, size, size);
@@ -150,6 +150,7 @@
   var snows = [];
   var treeLight = [];    // 树枝粒子
   var treeFill = [];     // 体积散点
+  var treeDust = [];     // 树冠外缘细碎星尘（增强颗粒感）
   var ribbons = [];      // 螺旋灯带
   var ornaments = [];    // 彩球
   var fw = [];           // 烟花粒子
@@ -165,11 +166,11 @@
   function pickColor(list) { return list[(Math.random() * list.length) | 0]; }
 
   function buildTree() {
-    treeLight = []; treeFill = []; ribbons = []; ornaments = [];
+    treeLight = []; treeFill = []; treeDust = []; ribbons = []; ornaments = [];
 
-    // 1) 螺旋树枝（8 条），构成锥形树冠
-    var BRANCHES = 8, perBranch = 100;
-    var branchPalette = ['gold', 'warm', 'violet', 'lav', 'gold', 'warm', 'violet', 'pink', 'gold', 'ice'];
+    // 1) 螺旋树枝（12 条），更密的细颗粒构成锥形树冠
+    var BRANCHES = 12, perBranch = 122;
+    var branchPalette = ['gold', 'warm', 'gold', 'violet', 'lav', 'warm', 'gold', 'pink', 'violet', 'ice', 'warm', 'lav'];
     for (var b = 0; b < BRANCHES; b++) {
       var a0 = (b / BRANCHES) * TAU + rnd(-0.1, 0.1);
       var turns = 5.4 + (b % 2) * 0.55;
@@ -178,22 +179,23 @@
         t = clamp(t, 0.012, 1);
         if (t < 0.05) continue;
         var rad = RMAX * Math.pow(t, 0.9) * rnd(0.93, 1.03);
+        var spark = (i % 7 === 0);
         treeLight.push({
           a: a0 + t * turns * TAU + rnd(-0.05, 0.05),
           rad: rad,
           y: 1 - 2 * t + rnd(-0.014, 0.014),
-          sz: rnd(0.045, 0.075) * (0.78 + 0.22 * t),
-          c: pickColor(branchPalette),
-          alpha: rnd(0.55, 1),
-          tw: rnd(1.2, 3.6),
+          sz: spark ? rnd(0.052, 0.078) * (0.78 + 0.22 * t) : rnd(0.026, 0.046) * (0.75 + 0.25 * t),
+          c: spark ? pickColor(['warm', 'gold', 'gold']) : pickColor(branchPalette),
+          alpha: spark ? 1 : rnd(0.56, 1),
+          tw: rnd(1.8, 4.8),
           ph: rnd(TAU)
         });
       }
     }
 
-    // 2) 树冠体积散点
-    var fillPalette = ['violet', 'lav', 'gold', 'warm', 'pink', 'ice'];
-    for (var j = 0; j < 280; j++) {
+    // 2) 树冠体积散点（细密、偏暗，做“璀璨”的底子）
+    var fillPalette = ['violet', 'lav', 'gold', 'warm', 'pink', 'ice', 'gold', 'lav'];
+    for (var j = 0; j < 520; j++) {
       var tf = Math.sqrt(Math.random());
       tf = Math.max(tf, 0.08);
       var rr = Math.pow(tf, 0.9) * (0.2 + 0.8 * Math.random());
@@ -201,20 +203,35 @@
         a: rnd(TAU),
         rad: RMAX * rr,
         y: 1 - 2 * tf + rnd(-0.02, 0.02),
-        sz: rnd(0.034, 0.06),
+        sz: rnd(0.014, 0.032),
         c: pickColor(fillPalette),
-        alpha: rnd(0.2, 0.5),
-        tw: rnd(1.0, 3.0),
+        alpha: rnd(0.15, 0.40),
+        tw: rnd(1.6, 4.4),
         ph: rnd(TAU)
       });
     }
 
-    // 3) 缠绕树身的发光灯带（3 条）
-    var ribbonPalette = ['warm', 'gold', 'lav'];
+    // 2.5) 树冠外缘的浮游星尘：细碎、微微飘散，让树看起来是“一粒一粒”的
+    for (var q = 0; q < 380; q++) {
+      var tq = 0.07 + Math.pow(Math.random(), 0.8) * 0.95;
+      treeDust.push({
+        a: rnd(TAU),
+        rad: RMAX * Math.pow(tq, 0.9) * rnd(1.0, 1.26),
+        y: 1 - 2 * tq + rnd(-0.02, 0.02),
+        sz: rnd(0.013, 0.028),
+        c: pickColor(['gold', 'warm', 'gold', 'warm', 'lav', 'pink', 'violet', 'ice']),
+        alpha: rnd(0.16, 0.46),
+        tw: rnd(2.4, 6.0),
+        ph: rnd(TAU)
+      });
+    }
+
+    // 3) 缠绕树身的发光灯带（3 条，小颗粒串成）
+    var ribbonPalette = ['warm', 'gold', 'warm'];
     for (var r = 0; r < 3; r++) {
       var ra0 = (r / 3) * TAU + 0.5;
       var rturns = 4.4 + r * 0.5;
-      var rn = 190;
+      var rn = 205;
       for (var m = 0; m < rn; m++) {
         var tr = 0.035 + (m / rn) * 0.955;
         if (tr < 0.06) continue;
@@ -222,10 +239,10 @@
           a: ra0 + tr * rturns * TAU,
           rad: RMAX * Math.pow(tr, 0.9) * 1.05,
           y: 1 - 2 * tr + rnd(-0.008, 0.008),
-          sz: rnd(0.068, 0.105) * (0.8 + 0.2 * tr),
+          sz: rnd(0.050, 0.080) * (0.8 + 0.2 * tr),
           c: ribbonPalette[r],
-          alpha: rnd(0.8, 1.15),
-          tw: rnd(1.6, 3.2),
+          alpha: rnd(0.92, 1.28),
+          tw: rnd(1.6, 3.4),
           ph: rnd(TAU)
         });
       }
@@ -233,15 +250,15 @@
 
     // 4) 大彩球（闪烁）
     var ballPalette = ['gold', 'pink', 'ice', 'violet', 'warm'];
-    for (var o = 0; o < 30; o++) {
+    for (var o = 0; o < 34; o++) {
       var to = 0.07 + Math.pow(Math.random(), 0.8) * 0.88;
       ornaments.push({
         a: rnd(TAU),
         rad: RMAX * Math.pow(to, 0.9) * rnd(0.96, 1.02),
         y: 1 - 2 * to,
-        sz: rnd(0.1, 0.165),
+        sz: rnd(0.085, 0.145),
         c: pickColor(ballPalette),
-        alpha: rnd(0.8, 1),
+        alpha: rnd(0.85, 1),
         tw: rnd(1.8, 4.2),
         ph: rnd(TAU)
       });
@@ -541,7 +558,7 @@
 
   /* ---------- 自适应尺寸 ---------- */
   function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = canvas.clientWidth || window.innerWidth;
     H = canvas.clientHeight || window.innerHeight;
     canvas.width = Math.round(W * DPR);
@@ -851,8 +868,8 @@
       var sx = cx + x * s * scale;
       var sy = cy - y2 * s * scale;
       var depth = clamp((z2 + 1.0) / 2.0, 0, 1.25);
-      var tw = 0.68 + 0.32 * Math.sin(time * p.tw + p.ph);
-      var a = p.alpha * (0.34 + 0.66 * depth) * tw;
+      var tw = 0.52 + 0.48 * Math.sin(time * p.tw + p.ph);
+      var a = p.alpha * (0.30 + 0.70 * depth) * tw;
       if (a < 0.012) continue;
       var d = p.sz * scale * s;
       ctx.globalAlpha = a > 1 ? 1 : a;
@@ -865,6 +882,7 @@
     var tiltNow = TILT + 0.018 * Math.sin(time * 0.45);
     drawPointList(treeFill, tiltNow);
     drawPointList(treeLight, tiltNow);
+    drawPointList(treeDust, tiltNow);
     drawPointList(ribbons, tiltNow);
     drawPointList(ornaments, tiltNow);
   }
